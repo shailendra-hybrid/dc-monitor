@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>DC Monitor</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0f172a;--surface:#1e293b;--surface2:#334155;--border:#475569;
+  --text:#f1f5f9;--text2:#94a3b8;--accent:#3b82f6;--green:#22c55e;
+  --red:#ef4444;--yellow:#eab308;--orange:#f97316;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:var(--bg);color:var(--text);min-height:100vh;min-height:100dvh}
+a{color:var(--accent);text-decoration:none}
+
+/* Login */
+.login-wrap{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1rem}
+.login-card{background:var(--surface);border-radius:12px;padding:2rem;width:100%;max-width:360px;
+  box-shadow:0 4px 24px rgba(0,0,0,.4)}
+.login-card h1{font-size:1.4rem;margin-bottom:.5rem;text-align:center}
+.login-card p{color:var(--text2);font-size:.85rem;text-align:center;margin-bottom:1.5rem}
+.login-card input{width:100%;padding:.75rem 1rem;border:1px solid var(--border);border-radius:8px;
+  background:var(--bg);color:var(--text);font-size:1rem;margin-bottom:.75rem;outline:none}
+.login-card input:focus{border-color:var(--accent)}
+.login-card button{width:100%;padding:.75rem;border:none;border-radius:8px;background:var(--accent);
+  color:#fff;font-size:1rem;font-weight:600;cursor:pointer}
+.login-card button:active{opacity:.8}
+.login-err{color:var(--red);font-size:.85rem;text-align:center;margin-top:.5rem;min-height:1.2em}
+
+/* Header */
+.header{display:flex;align-items:center;justify-content:space-between;padding:.75rem 1rem;
+  background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10}
+.header h1{font-size:1.1rem;font-weight:700}
+.header-actions{display:flex;gap:.5rem;align-items:center}
+.header-actions button{background:none;border:1px solid var(--border);color:var(--text2);
+  padding:.35rem .6rem;border-radius:6px;font-size:.8rem;cursor:pointer}
+.header-actions button:hover{border-color:var(--accent);color:var(--accent)}
+
+/* Summary bar */
+.summary{display:flex;gap:.5rem;padding:.75rem 1rem;overflow-x:auto;flex-shrink:0}
+.summary-pill{display:flex;align-items:center;gap:.35rem;padding:.4rem .75rem;
+  border-radius:20px;font-size:.8rem;font-weight:600;white-space:nowrap}
+.pill-ok{background:rgba(34,197,94,.15);color:var(--green)}
+.pill-warn{background:rgba(234,179,8,.15);color:var(--yellow)}
+.pill-err{background:rgba(239,68,68,.15);color:var(--red)}
+.pill-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.pill-ok .pill-dot{background:var(--green)}
+.pill-warn .pill-dot{background:var(--yellow)}
+.pill-err .pill-dot{background:var(--red)}
+
+/* Device cards */
+.cards{padding:1rem;display:flex;flex-direction:column;gap:1rem;max-width:800px;margin:0 auto}
+.card{background:var(--surface);border-radius:12px;border:1px solid var(--border);overflow:hidden}
+.card-header{display:flex;align-items:center;justify-content:space-between;padding:.75rem 1rem;
+  border-bottom:1px solid var(--border)}
+.card-title{display:flex;align-items:center;gap:.5rem}
+.card-title h2{font-size:.95rem;font-weight:600}
+.card-type{font-size:.7rem;color:var(--text2);background:var(--bg);padding:.15rem .5rem;
+  border-radius:4px;text-transform:uppercase;letter-spacing:.5px}
+.status-badge{display:flex;align-items:center;gap:.3rem;font-size:.8rem;font-weight:600;
+  padding:.25rem .6rem;border-radius:6px}
+.badge-ok{background:rgba(34,197,94,.15);color:var(--green)}
+.badge-warn{background:rgba(234,179,8,.15);color:var(--yellow)}
+.badge-err{background:rgba(239,68,68,.15);color:var(--red)}
+.badge-off{background:rgba(148,163,184,.15);color:var(--text2)}
+
+.card-body{padding:.75rem 1rem}
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.5rem}
+.metric{background:var(--bg);border-radius:8px;padding:.6rem .75rem}
+.metric-label{font-size:.7rem;color:var(--text2);text-transform:uppercase;letter-spacing:.3px;margin-bottom:.2rem}
+.metric-value{font-size:1.1rem;font-weight:700}
+.metric-unit{font-size:.75rem;color:var(--text2);font-weight:400}
+.metric-value.red{color:var(--red)}
+.metric-value.green{color:var(--green)}
+.metric-value.yellow{color:var(--yellow)}
+.metric-value.orange{color:var(--orange)}
+
+/* Alerts section */
+.card-footer{border-top:1px solid var(--border);padding:.5rem 1rem}
+.alert-item{display:flex;align-items:center;gap:.5rem;padding:.3rem 0;font-size:.85rem}
+.alert-icon{font-size:1rem}
+.alert-time{color:var(--text2);font-size:.75rem;margin-left:auto;white-space:nowrap}
+
+/* Last updated */
+.last-updated{text-align:center;padding:.5rem;font-size:.75rem;color:var(--text2)}
+
+/* Loading / offline */
+.loading{text-align:center;padding:3rem;color:var(--text2)}
+.offline-banner{background:var(--red);color:#fff;text-align:center;padding:.4rem;font-size:.85rem;
+  font-weight:600;display:none}
+body.offline .offline-banner{display:block}
+
+/* Notification toggle */
+.notif-btn{position:relative}
+.notif-btn.active{color:var(--green) !important;border-color:var(--green) !important}
+
+@media(min-width:640px){
+  .metrics{grid-template-columns:repeat(4,1fr)}
+}
+</style>
+</head>
+<body>
+
+<div class="offline-banner">Offline — showing last cached data</div>
+
+<!-- Login Screen -->
+<div id="loginScreen" class="login-wrap" style="display:none">
+  <div class="login-card">
+    <h1>DC Monitor</h1>
+    <p>UPS &amp; Cooling Monitoring</p>
+    <form id="loginForm">
+      <input type="text" id="loginUser" placeholder="Username" autocomplete="username" required>
+      <input type="password" id="loginPass" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit">Sign In</button>
+    </form>
+    <div class="login-err" id="loginErr"></div>
+  </div>
+</div>
+
+<!-- Dashboard -->
+<div id="dashboard" style="display:none">
+  <div class="header">
+    <h1>DC Monitor</h1>
+    <div class="header-actions">
+      <button class="notif-btn" id="notifBtn" title="Push Notifications">🔔</button>
+      <button id="refreshBtn" title="Refresh">↻</button>
+      <button id="logoutBtn" title="Logout">Logout</button>
+    </div>
+  </div>
+  <div class="summary" id="summaryBar"></div>
+  <div class="cards" id="deviceCards">
+    <div class="loading">Connecting to devices...</div>
+  </div>
+  <div class="last-updated" id="lastUpdated"></div>
+</div>
+
+<script>
+const API = '';  // same origin
+let refreshTimer = null;
+let pushSubscription = null;
+
+// ---- Auth ----
+async function checkAuth() {
+  try {
+    const r = await fetch(API + '/api/me');
+    const d = await r.json();
+    if (d.authenticated) { showDashboard(); return true; }
+  } catch(e) {}
+  showLogin();
+  return false;
+}
+
+function showLogin() {
+  document.getElementById('loginScreen').style.display = '';
+  document.getElementById('dashboard').style.display = 'none';
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+}
+
+function showDashboard() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('dashboard').style.display = '';
+  loadStatus();
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(loadStatus, 15000);
+}
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById('loginErr');
+  errEl.textContent = '';
+  try {
+    const r = await fetch(API + '/api/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        username: document.getElementById('loginUser').value,
+        password: document.getElementById('loginPass').value,
+      }),
+    });
+    const d = await r.json();
+    if (r.ok) { showDashboard(); }
+    else { errEl.textContent = d.error || 'Login failed'; }
+  } catch(err) {
+    errEl.textContent = 'Connection error';
+  }
+});
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  await fetch(API + '/api/logout', { method: 'POST' });
+  showLogin();
+});
+
+document.getElementById('refreshBtn').addEventListener('click', loadStatus);
+
+// ---- Dashboard ----
+async function loadStatus() {
+  try {
+    const r = await fetch(API + '/api/status');
+    if (r.status === 401) { showLogin(); return; }
+    const devices = await r.json();
+    document.body.classList.remove('offline');
+    renderSummary(devices);
+    renderCards(devices);
+    document.getElementById('lastUpdated').textContent =
+      'Last updated: ' + new Date().toLocaleTimeString('en-IN');
+    // Cache for offline
+    localStorage.setItem('dcm_cache', JSON.stringify(devices));
+  } catch(e) {
+    document.body.classList.add('offline');
+    const cached = localStorage.getItem('dcm_cache');
+    if (cached) {
+      const devices = JSON.parse(cached);
+      renderSummary(devices);
+      renderCards(devices);
+      document.getElementById('lastUpdated').textContent = 'Showing cached data';
+    }
+  }
+}
+
+function getDeviceStatus(dev) {
+  const d = dev.data;
+  if (!d || !d._reachable) return 'offline';
+  if (dev.type === 'ups') {
+    if (d.alarm_power_fail === 1 || d.alarm_battery_low === 1) return 'critical';
+    if (d.ac_available === false) return 'warning';
+    if (d.battery_condition_label && d.battery_condition_label !== 'Good') return 'warning';
+    return 'ok';
+  }
+  if (dev.type === 'cooling') {
+    // EMS2000 alarms: smoke, water leak, temperature/humidity thresholds
+    if (d.hub_smoke_detector != null && d.hub_smoke_detector !== 1) return 'critical';
+    if (d.di_water_leak != null && d.di_water_leak !== 0) return 'critical';
+    if (d.di_smoke != null && d.di_smoke !== 0) return 'critical';
+    if (d.temperature_c != null && d.temperature_c > 35) return 'critical';
+    if (d.humidity_pct != null && d.humidity_pct > 80) return 'critical';
+    if (d.temperature_c != null && d.temperature_c > 30) return 'warning';
+    if (d.humidity_pct != null && d.humidity_pct > 65) return 'warning';
+    if (d.door_open === true) return 'warning';
+    return 'ok';
+  }
+  if (dev.type === 'ats') {
+    // source line state: 1=ok, 2=failed
+    if (d.source1_line_state != null && d.source1_line_state !== 1) return 'critical';
+    if (d.source2_line_state != null && d.source2_line_state !== 1) return 'critical';
+    // overload: 1=overload, 2=notOverload
+    if (d.overload === 1) return 'critical';
+    // comm lost
+    if (d.comm_status != null && d.comm_status !== 2) return 'warning';
+    // not redundant
+    if (d.redundancy_state === 2) return 'warning';
+    return 'ok';
+  }
+  return 'ok';
+}
+
+function renderSummary(devices) {
+  const bar = document.getElementById('summaryBar');
+  bar.innerHTML = devices.map(dev => {
+    const st = getDeviceStatus(dev);
+    const cls = st === 'ok' ? 'pill-ok' : st === 'warning' ? 'pill-warn' : 'pill-err';
+    const label = st === 'ok' ? 'OK' : st === 'warning' ? 'WARN' : st === 'critical' ? 'ALERT' : 'DOWN';
+    return `<div class="summary-pill ${cls}"><span class="pill-dot"></span>${dev.name}: ${label}</div>`;
+  }).join('');
+}
+
+function renderCards(devices) {
+  const container = document.getElementById('deviceCards');
+  container.innerHTML = devices.map(dev => renderCard(dev)).join('');
+}
+
+function renderCard(dev) {
+  const d = dev.data || {};
+  const st = getDeviceStatus(dev);
+  const badgeCls = st === 'ok' ? 'badge-ok' : st === 'warning' ? 'badge-warn' :
+                   st === 'critical' ? 'badge-err' : 'badge-off';
+  const badgeText = st === 'ok' ? '● Online' : st === 'warning' ? '● Warning' :
+                    st === 'critical' ? '● Alert' : '○ Offline';
+
+  let metrics = '';
+  if (dev.type === 'ups') {
+    metrics = renderUPSMetrics(d);
+  } else if (dev.type === 'cooling') {
+    metrics = renderCoolingMetrics(d);
+  } else if (dev.type === 'ats') {
+    metrics = renderATSMetrics(d);
+  }
+
+  const ts = d._timestamp ? new Date(d._timestamp).toLocaleTimeString('en-IN') : '—';
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <h2>${dev.name}</h2>
+          <span class="card-type">${dev.type}</span>
+        </div>
+        <span class="status-badge ${badgeCls}">${badgeText}</span>
+      </div>
+      <div class="card-body">
+        <div class="metrics">${metrics}</div>
+      </div>
+      <div class="card-footer">
+        <span style="font-size:.75rem;color:var(--text2)">Polled: ${ts} · ${dev.ip}</span>
+      </div>
+    </div>`;
+}
+
+function renderUPSMetrics(d) {
+  const acOk = d.ac_available;
+  const batPct = d.battery_capacity;
+  const batColor = batPct == null ? '' : batPct > 70 ? 'green' : batPct > 30 ? 'yellow' : 'red';
+
+  return `
+    ${m('AC Power', acOk == null ? '—' : acOk ? 'Available' : 'FAILED', acOk ? 'green' : 'red')}
+    ${m('Source', d.output_source_label || '—')}
+    ${m('Battery', batPct != null ? batPct + '%' : '—', batColor)}
+    ${m('Bat. Health', d.battery_condition_label || '—',
+        d.battery_condition_label === 'Good' ? 'green' :
+        d.battery_condition_label ? 'orange' : '')}
+    ${m('Bat. State', d.battery_charge_label || '—')}
+    ${m('Input', d.input_voltage_v != null ? d.input_voltage_v.toFixed(1) : '—', '', 'V')}
+    ${m('Frequency', d.input_frequency_hz != null ? d.input_frequency_hz.toFixed(1) : '—', '', 'Hz')}
+    ${m('Output', d.output_voltage_v != null ? d.output_voltage_v.toFixed(1) : '—', '', 'V')}
+    ${m('Load', d.output_load != null ? d.output_load : '—', '', '%')}
+    ${m('Temperature', d.battery_temperature != null ? d.battery_temperature : '—', '', '°C')}
+    ${m('On Battery', d.seconds_on_battery != null ?
+        (d.seconds_on_battery > 0 ? fmtDuration(d.seconds_on_battery) : 'No') : '—',
+        d.seconds_on_battery > 0 ? 'orange' : '')}
+    ${m('Power Alarm', d.alarm_power_fail === 1 ? 'YES' : d.alarm_power_fail === 0 ? 'No' : '—',
+        d.alarm_power_fail === 1 ? 'red' : 'green')}
+  `;
+}
+
+function renderATSMetrics(d) {
+  return `
+    ${m('Active Source', d.selected_source_label || '—',
+        d.selected_source != null ? 'green' : '')}
+    ${m('Redundancy', d.redundancy_label || '—',
+        d.redundancy_state === 1 ? 'green' : 'red')}
+    ${m('Source A', d.source1_line_label || '—',
+        d.source1_line_state === 1 ? 'green' : d.source1_line_state != null ? 'red' : '')}
+    ${m('Source B', d.source2_line_label || '—',
+        d.source2_line_state === 1 ? 'green' : d.source2_line_state != null ? 'red' : '')}
+    ${m('Freq A', d.source1_frequency != null ? d.source1_frequency : '—', '', 'Hz')}
+    ${m('Freq B', d.source2_frequency != null ? d.source2_frequency : '—', '', 'Hz')}
+    ${m('Output Freq', d.output_frequency != null ? d.output_frequency : '—', '', 'Hz')}
+    ${m('Overload', d.overload === 1 ? 'YES' : d.overload === 2 ? 'No' : '—',
+        d.overload === 1 ? 'red' : 'green')}
+    ${m('Comm', d.comm_status_label || '—',
+        d.comm_status === 2 ? 'green' : d.comm_status != null ? 'red' : '')}
+    ${m('Switch Count', d.switch_count_val != null ? d.switch_count_val : '—')}
+    ${m('Model', d.model || '—')}
+    ${m('Rating', d.nominal_voltage != null ?
+        d.nominal_voltage + 'V / ' + (d.nominal_current || '?') + 'A' : '—')}
+  `;
+}
+
+function renderCoolingMetrics(d) {
+  const temp = d.temperature_c != null ? d.temperature_c.toFixed(1) : '—';
+  const humi = d.humidity_pct != null ? d.humidity_pct.toFixed(0) : '—';
+  const tempColor = d.temperature_c > 35 ? 'red' : d.temperature_c > 30 ? 'yellow' : '';
+  const humiColor = d.humidity_pct > 80 ? 'red' : d.humidity_pct > 65 ? 'yellow' : '';
+  return `
+    ${m('Temperature', temp, tempColor, '°C')}
+    ${m('Humidity', humi, humiColor, '%')}
+    ${m('Smoke Detector', d.hub_smoke_detector === 1 ? 'Normal' : d.hub_smoke_detector != null ? 'ALARM' : '—',
+        d.hub_smoke_detector != null && d.hub_smoke_detector !== 1 ? 'red' : 'green')}
+    ${m('Water Leak', d.di_water_leak === 0 ? 'No' : d.di_water_leak != null ? 'LEAK!' : '—',
+        d.di_water_leak != null && d.di_water_leak !== 0 ? 'red' : 'green')}
+    ${m('Smoke (DI4)', d.di_smoke === 0 ? 'No' : d.di_smoke != null ? 'SMOKE!' : '—',
+        d.di_smoke != null && d.di_smoke !== 0 ? 'red' : 'green')}
+    ${m('Door', d.door_label || '—',
+        d.door_open === true ? 'red' : d.door_label === 'Closed' ? 'green' : '')}
+    ${m('Relay 1', d.relay1 === 1 ? 'Normal' : d.relay1 != null ? 'Active' : '—',
+        d.relay1 != null && d.relay1 !== 1 ? 'yellow' : '')}
+    ${m('Relay 2', d.relay2 === 1 ? 'Normal' : d.relay2 != null ? 'Active' : '—',
+        d.relay2 != null && d.relay2 !== 1 ? 'yellow' : '')}
+    ${m('Model', d.model || '—', '', '')}
+  `;
+}
+
+function m(label, value, color, unit) {
+  return `<div class="metric">
+    <div class="metric-label">${label}</div>
+    <div class="metric-value ${color || ''}">${value}${unit ? `<span class="metric-unit"> ${unit}</span>` : ''}</div>
+  </div>`;
+}
+
+function fmtDuration(secs) {
+  if (secs < 60) return secs + 's';
+  if (secs < 3600) return Math.floor(secs/60) + 'm ' + (secs%60) + 's';
+  return Math.floor(secs/3600) + 'h ' + Math.floor((secs%3600)/60) + 'm';
+}
+
+// ---- Push Notifications ----
+document.getElementById('notifBtn').addEventListener('click', togglePush);
+
+async function togglePush() {
+  const btn = document.getElementById('notifBtn');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    alert('Push notifications not supported on this browser');
+    return;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    await sub.unsubscribe();
+    btn.classList.remove('active');
+    btn.title = 'Enable Notifications';
+  } else {
+    try {
+      const r = await fetch(API + '/api/push/vapid-public-key');
+      const { key } = await r.json();
+      if (!key) { alert('Push not configured on server'); return; }
+      const newSub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(key),
+      });
+      const subJson = newSub.toJSON();
+      await fetch(API + '/api/push/subscribe', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ endpoint: subJson.endpoint, keys: subJson.keys }),
+      });
+      btn.classList.add('active');
+      btn.title = 'Disable Notifications';
+    } catch(e) {
+      console.error('Push subscribe error:', e);
+      if (Notification.permission === 'denied') {
+        alert('Notification permission denied. Please enable in browser settings.');
+      }
+    }
+  }
+}
+
+async function checkPushState() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) document.getElementById('notifBtn').classList.add('active');
+  } catch(e) {}
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+// ---- Service Worker Registration ----
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').then(() => {
+    checkPushState();
+  });
+}
+
+// ---- Init ----
+checkAuth();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+version: "2.4"
+
+services:
+  dc-monitor:
+    build: .
+    container_name: dc-monitor
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    volumes:
+      - dc-monitor-data:/data
+    env_file:
+      - .env
+    environment:
+      - DB_PATH=/data/dcmonitor.db
+
+volumes:
+  dc-monitor-data:
+    driver: local
