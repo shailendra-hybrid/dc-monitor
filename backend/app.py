@@ -13,6 +13,8 @@ import logging
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
+import requests as http_requests
+
 from flask import Flask, request, jsonify, send_from_directory, make_response
 from apscheduler.schedulers.background import BackgroundScheduler
 import asyncio
@@ -414,8 +416,93 @@ def init_db():
             ON poll_history(device_id, timestamp);
         CREATE INDEX IF NOT EXISTS idx_alert_ts
             ON alert_log(timestamp);
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
     """)
+    # Seed default settings if not present
+    defaults = {
+        "telegram_bot_token": "",
+        "telegram_chat_ids": "[]",
+        "battery_warn_pct": "50",
+        "battery_critical_pct": "20",
+        "telegram_enabled": "false",
+    }
+    for k, v in defaults.items():
+        db.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v)
+        )
+    db.commit()
     db.close()
+
+# ---------------------------------------------------------------------------
+# Settings helpers
+# ---------------------------------------------------------------------------
+def get_setting(key, default=""):
+    """Read a single setting from the DB."""
+    db = get_db()
+    row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    db.close()
+    return row["value"] if row else default
+
+def set_setting(key, value):
+    """Write a single setting to the DB."""
+    db = get_db()
+    db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
+    db.commit()
+    db.close()
+
+def get_telegram_config():
+    """Return full Telegram config dict."""
+    return {
+        "bot_token": get_setting("telegram_bot_token", ""),
+        "chat_ids": json.loads(get_setting("telegram_chat_ids", "[]")),
+        "battery_warn_pct": int(get_setting("battery_warn_pct", "50")),
+        "battery_critical_pct": int(get_setting("battery_critical_pct", "20")),
+        "enabled": get_setting("telegram_enabled", "false") == "true",
+    }
+
+def get_battery_thresholds():
+    """Return (warn_pct, critical_pct) from settings."""
+    cfg = get_telegram_config()
+    return cfg["battery_warn_pct"], cfg["battery_critical_pct"]
+
+# ---------------------------------------------------------------------------
+# Telegram
+# ---------------------------------------------------------------------------
+def send_telegram_alert(title, body):
+    """Send alert message to all configured Telegram chat IDs."""
+    cfg = get_telegram_config()
+    if not cfg["enabled"] or not cfg["bot_token"] or not cfg["chat_ids"]:
+        return
+    text = f"*{_tg_escape(title)}*\n{_tg_escape(body)}"
+    url = f"https://api.telegram.org/bot{cfg['bot_token']}/sendMessage"
+    for chat_id in cfg["chat_ids"]:
+        chat_id = str(chat_id).strip()
+        if not chat_id:
+            continue
+        try:
+            resp = http_requests.post(url, json={
+                "chat_id": chat_id,
+                "text": text,
+                "parse_mode": "MarkdownV2",
+                "disable_web_page_preview": True,
+            }, timeout=10)
+            if not resp.ok:
+                logger.warning(f"Telegram send failed for chat {chat_id}: {resp.status_code} {resp.text}")
+        except Exception as e:
+            logger.warning(f"Telegram error for chat {chat_id}: {e}")
+
+def _tg_escape(text):
+    """Escape special characters for Telegram MarkdownV2."""
+    special = r'_[]()~`>#+-=|{}.!'
+    out = []
+    for ch in text:
+        if ch in special:
+            out.append('\\')
+        out.append(ch)
+    return ''.join(out)
 
 # ---------------------------------------------------------------------------
 # SNMP Polling
@@ -662,6 +749,9 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
     normal_val = NORMAL_AC_VALUE.get(mib_ver, 0)
     good_batt = GOOD_BATTERY_VALUE.get(mib_ver, 0)
 
+    # Get configurable battery thresholds
+    warn_pct, crit_pct = get_battery_thresholds()
+
     if device_type == "ups":
         if data.get("alarm_power_fail") == 1:
             current_alarms.add("power_fail")
@@ -669,8 +759,10 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
             current_alarms.add("battery_low")
         if data.get("output_source") is not None and data["output_source"] != normal_val:
             current_alarms.add("not_on_ac")
-        if data.get("battery_capacity") is not None and data["battery_capacity"] < 30:
+        if data.get("battery_capacity") is not None and data["battery_capacity"] <= crit_pct:
             current_alarms.add("battery_critical")
+        elif data.get("battery_capacity") is not None and data["battery_capacity"] <= warn_pct:
+            current_alarms.add("battery_warn")
         if data.get("battery_condition") is not None and data["battery_condition"] != good_batt:
             current_alarms.add("battery_weak")
 
@@ -729,7 +821,8 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
         "power_fail":       "⚡ AC POWER FAILURE",
         "battery_low":      "🔋 Battery LOW",
         "not_on_ac":        "⚠️ Running on BATTERY",
-        "battery_critical":  "🔋 Battery below 30%",
+        "battery_critical":  f"🔋 Battery CRITICAL — below {crit_pct}%",
+        "battery_warn":      f"🔋 Battery WARNING — below {warn_pct}%",
         "battery_weak":     "🔋 Battery condition WEAK/REPLACE",
         "over_temperature": "🌡️ ALARM: Temperature over 35°C",
         "over_humidity":    "💧 ALARM: Humidity over 80%",
@@ -824,10 +917,9 @@ def poll_all():
                      datetime.now(IST).isoformat())
                 )
                 device_name = device["name"]
-                send_push_notification(
-                    f"DC Monitor: {device_name}",
-                    alert["message"]
-                )
+                alert_title = f"DC Monitor: {device_name}"
+                send_push_notification(alert_title, alert["message"])
+                send_telegram_alert(alert_title, alert["message"])
                 logger.warning(f"ALERT [{device_name}]: {alert['message']}")
 
             db.commit()
@@ -1021,6 +1113,81 @@ def push_subscribe():
 def push_test():
     send_push_notification("DC Monitor Test", "Push notifications are working!")
     return jsonify({"ok": True})
+
+# --- Telegram settings endpoints ---
+@app.route("/api/settings/telegram", methods=["GET"])
+@require_auth
+def get_telegram_settings():
+    cfg = get_telegram_config()
+    # Don't expose the full bot token to the UI — mask it
+    token = cfg["bot_token"]
+    masked = ""
+    if token:
+        masked = token[:4] + "..." + token[-4:] if len(token) > 10 else "***"
+    return jsonify({
+        "bot_token_masked": masked,
+        "bot_token_set": bool(token),
+        "chat_ids": cfg["chat_ids"],
+        "battery_warn_pct": cfg["battery_warn_pct"],
+        "battery_critical_pct": cfg["battery_critical_pct"],
+        "enabled": cfg["enabled"],
+    })
+
+@app.route("/api/settings/telegram", methods=["PUT"])
+@require_auth
+def update_telegram_settings():
+    data = request.get_json() or {}
+    # Bot token — only update if provided and not the masked placeholder
+    if "bot_token" in data and data["bot_token"] and not data["bot_token"].startswith("***"):
+        set_setting("telegram_bot_token", data["bot_token"].strip())
+    # Chat IDs — expect a list of strings
+    if "chat_ids" in data:
+        ids = [str(cid).strip() for cid in data["chat_ids"] if str(cid).strip()]
+        set_setting("telegram_chat_ids", json.dumps(ids))
+    # Battery thresholds
+    if "battery_warn_pct" in data:
+        val = max(1, min(100, int(data["battery_warn_pct"])))
+        set_setting("battery_warn_pct", str(val))
+    if "battery_critical_pct" in data:
+        val = max(1, min(100, int(data["battery_critical_pct"])))
+        set_setting("battery_critical_pct", str(val))
+    # Enable/disable
+    if "enabled" in data:
+        set_setting("telegram_enabled", "true" if data["enabled"] else "false")
+    return jsonify({"ok": True})
+
+@app.route("/api/settings/telegram/test", methods=["POST"])
+@require_auth
+def test_telegram():
+    """Send a test message to all configured Telegram chats."""
+    cfg = get_telegram_config()
+    if not cfg["bot_token"]:
+        return jsonify({"ok": False, "error": "Bot token not configured"}), 400
+    if not cfg["chat_ids"]:
+        return jsonify({"ok": False, "error": "No chat IDs configured"}), 400
+    results = []
+    url = f"https://api.telegram.org/bot{cfg['bot_token']}/sendMessage"
+    for chat_id in cfg["chat_ids"]:
+        chat_id = str(chat_id).strip()
+        if not chat_id:
+            continue
+        try:
+            text = _tg_escape(f"✅ DC Monitor test alert\nBattery warn: {cfg['battery_warn_pct']}% · Critical: {cfg['battery_critical_pct']}%")
+            resp = http_requests.post(url, json={
+                "chat_id": chat_id,
+                "text": text,
+                "parse_mode": "MarkdownV2",
+                "disable_web_page_preview": True,
+            }, timeout=10)
+            if resp.ok:
+                results.append({"chat_id": chat_id, "ok": True})
+            else:
+                err = resp.json().get("description", resp.text)
+                results.append({"chat_id": chat_id, "ok": False, "error": err})
+        except Exception as e:
+            results.append({"chat_id": chat_id, "ok": False, "error": str(e)})
+    all_ok = all(r["ok"] for r in results)
+    return jsonify({"ok": all_ok, "results": results})
 
 # --- Serve frontend ---
 @app.route("/")

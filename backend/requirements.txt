@@ -5,3 +5,4 @@ pywebpush==2.0.1
 cryptography==44.0.3
 gunicorn==23.0.0
 py-vapid==1.9.2
+requests==2.32.3

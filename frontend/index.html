@@ -102,6 +102,60 @@ body.offline .offline-banner{display:block}
 .notif-btn{position:relative}
 .notif-btn.active{color:var(--green) !important;border-color:var(--green) !important}
 
+/* Settings Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:none;
+  align-items:center;justify-content:center;padding:1rem}
+.modal-overlay.open{display:flex}
+.modal{background:var(--surface);border-radius:12px;width:100%;max-width:480px;max-height:90vh;
+  overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.5)}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:1rem 1.25rem;
+  border-bottom:1px solid var(--border)}
+.modal-header h2{font-size:1.1rem;font-weight:700}
+.modal-close{background:none;border:none;color:var(--text2);font-size:1.3rem;cursor:pointer;padding:.25rem}
+.modal-close:hover{color:var(--text)}
+.modal-body{padding:1.25rem}
+.form-group{margin-bottom:1.25rem}
+.form-group label{display:block;font-size:.8rem;color:var(--text2);text-transform:uppercase;
+  letter-spacing:.5px;margin-bottom:.4rem;font-weight:600}
+.form-group input[type="text"],.form-group input[type="number"],.form-group input[type="password"]{
+  width:100%;padding:.6rem .75rem;border:1px solid var(--border);border-radius:8px;
+  background:var(--bg);color:var(--text);font-size:.9rem;outline:none}
+.form-group input:focus{border-color:var(--accent)}
+.form-hint{font-size:.75rem;color:var(--text2);margin-top:.25rem}
+.form-row{display:flex;gap:.5rem;align-items:flex-end}
+.form-row input{flex:1}
+.chip-list{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.4rem}
+.chip{display:flex;align-items:center;gap:.3rem;background:var(--bg);border:1px solid var(--border);
+  border-radius:6px;padding:.25rem .5rem;font-size:.8rem}
+.chip button{background:none;border:none;color:var(--red);cursor:pointer;font-size:1rem;
+  line-height:1;padding:0 .15rem}
+.chip button:hover{opacity:.7}
+.threshold-row{display:flex;gap:1rem}
+.threshold-row .form-group{flex:1}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;padding:.75rem 0;
+  border-top:1px solid var(--border);margin-top:.5rem}
+.toggle-row span{font-size:.9rem;font-weight:600}
+.toggle{position:relative;width:44px;height:24px;cursor:pointer}
+.toggle input{opacity:0;width:0;height:0}
+.toggle-slider{position:absolute;inset:0;background:var(--border);border-radius:12px;transition:.2s}
+.toggle-slider:before{content:'';position:absolute;width:18px;height:18px;left:3px;bottom:3px;
+  background:var(--text);border-radius:50%;transition:.2s}
+.toggle input:checked+.toggle-slider{background:var(--green)}
+.toggle input:checked+.toggle-slider:before{transform:translateX(20px)}
+.modal-actions{display:flex;gap:.5rem;padding:1rem 1.25rem;border-top:1px solid var(--border)}
+.modal-actions button{flex:1;padding:.6rem;border:none;border-radius:8px;font-size:.9rem;
+  font-weight:600;cursor:pointer}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:active{opacity:.8}
+.btn-secondary{background:var(--surface2);color:var(--text)}
+.btn-secondary:active{opacity:.8}
+.btn-add{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:.6rem .75rem;
+  font-size:.85rem;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn-add:active{opacity:.8}
+.test-result{margin-top:.5rem;font-size:.8rem;padding:.5rem .75rem;border-radius:6px;display:none}
+.test-ok{background:rgba(34,197,94,.15);color:var(--green);display:block}
+.test-err{background:rgba(239,68,68,.15);color:var(--red);display:block}
+
 @media(min-width:640px){
   .metrics{grid-template-columns:repeat(4,1fr)}
 }
@@ -130,6 +184,7 @@ body.offline .offline-banner{display:block}
   <div class="header">
     <h1>DC Monitor</h1>
     <div class="header-actions">
+      <button id="settingsBtn" title="Settings">⚙</button>
       <button class="notif-btn" id="notifBtn" title="Push Notifications">🔔</button>
       <button id="refreshBtn" title="Refresh">↻</button>
       <button id="logoutBtn" title="Logout">Logout</button>
@@ -140,6 +195,56 @@ body.offline .offline-banner{display:block}
     <div class="loading">Connecting to devices...</div>
   </div>
   <div class="last-updated" id="lastUpdated"></div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settingsModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Telegram Alerts</h2>
+      <button class="modal-close" id="settingsClose">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="toggle-row" style="border-top:none;margin-top:0">
+        <span>Enable Telegram Alerts</span>
+        <label class="toggle">
+          <input type="checkbox" id="tgEnabled">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="form-group" style="margin-top:1rem">
+        <label>Bot Token</label>
+        <input type="password" id="tgBotToken" placeholder="123456:ABC-DEF1234...">
+        <div class="form-hint" id="tgTokenHint"></div>
+      </div>
+      <div class="form-group">
+        <label>Chat IDs</label>
+        <div class="form-row">
+          <input type="text" id="tgChatIdInput" placeholder="-100123456789">
+          <button class="btn-add" id="tgAddChatBtn">Add</button>
+        </div>
+        <div class="chip-list" id="tgChatChips"></div>
+        <div class="form-hint">Group chat IDs start with -100. Use @BotFather and /start in your group to get the ID.</div>
+      </div>
+      <div class="threshold-row">
+        <div class="form-group">
+          <label>Battery Warning %</label>
+          <input type="number" id="tgBatWarn" min="1" max="100" value="50">
+          <div class="form-hint">Alert when battery drops below this</div>
+        </div>
+        <div class="form-group">
+          <label>Battery Critical %</label>
+          <input type="number" id="tgBatCrit" min="1" max="100" value="20">
+          <div class="form-hint">Critical alert threshold</div>
+        </div>
+      </div>
+      <div id="tgTestResult" class="test-result"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="tgTestBtn">Test</button>
+      <button class="btn-primary" id="tgSaveBtn">Save</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -465,6 +570,125 @@ if ('serviceWorker' in navigator) {
     checkPushState();
   });
 }
+
+// ---- Settings Modal ----
+let tgChatIds = [];
+
+document.getElementById('settingsBtn').addEventListener('click', openSettings);
+document.getElementById('settingsClose').addEventListener('click', closeSettings);
+document.getElementById('settingsModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeSettings();
+});
+
+function openSettings() {
+  document.getElementById('settingsModal').classList.add('open');
+  loadTelegramSettings();
+}
+function closeSettings() {
+  document.getElementById('settingsModal').classList.remove('open');
+  document.getElementById('tgTestResult').className = 'test-result';
+  document.getElementById('tgTestResult').textContent = '';
+}
+
+async function loadTelegramSettings() {
+  try {
+    const r = await fetch(API + '/api/settings/telegram');
+    if (!r.ok) return;
+    const cfg = await r.json();
+    document.getElementById('tgEnabled').checked = cfg.enabled;
+    document.getElementById('tgBotToken').value = '';
+    document.getElementById('tgBotToken').placeholder = cfg.bot_token_set ? cfg.bot_token_masked : 'Paste bot token here';
+    document.getElementById('tgTokenHint').textContent = cfg.bot_token_set ? 'Token is set. Leave blank to keep current.' : '';
+    document.getElementById('tgBatWarn').value = cfg.battery_warn_pct;
+    document.getElementById('tgBatCrit').value = cfg.battery_critical_pct;
+    tgChatIds = cfg.chat_ids || [];
+    renderChatChips();
+  } catch(e) {
+    console.error('Failed to load telegram settings:', e);
+  }
+}
+
+function renderChatChips() {
+  const container = document.getElementById('tgChatChips');
+  container.innerHTML = tgChatIds.map((id, i) =>
+    `<div class="chip"><span>${id}</span><button onclick="removeChatId(${i})">&times;</button></div>`
+  ).join('');
+}
+
+window.removeChatId = function(idx) {
+  tgChatIds.splice(idx, 1);
+  renderChatChips();
+};
+
+document.getElementById('tgAddChatBtn').addEventListener('click', () => {
+  const inp = document.getElementById('tgChatIdInput');
+  const val = inp.value.trim();
+  if (!val) return;
+  if (tgChatIds.includes(val)) { inp.value = ''; return; }
+  tgChatIds.push(val);
+  inp.value = '';
+  renderChatChips();
+});
+// Allow Enter key to add
+document.getElementById('tgChatIdInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); document.getElementById('tgAddChatBtn').click(); }
+});
+
+document.getElementById('tgSaveBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('tgSaveBtn');
+  btn.textContent = 'Saving...';
+  const payload = {
+    enabled: document.getElementById('tgEnabled').checked,
+    chat_ids: tgChatIds,
+    battery_warn_pct: parseInt(document.getElementById('tgBatWarn').value) || 50,
+    battery_critical_pct: parseInt(document.getElementById('tgBatCrit').value) || 20,
+  };
+  const tokenVal = document.getElementById('tgBotToken').value.trim();
+  if (tokenVal) payload.bot_token = tokenVal;
+  try {
+    const r = await fetch(API + '/api/settings/telegram', {
+      method: 'PUT',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload),
+    });
+    if (r.ok) {
+      btn.textContent = 'Saved ✓';
+      setTimeout(() => { btn.textContent = 'Save'; }, 1500);
+      // Reload to reflect any token change
+      loadTelegramSettings();
+    } else {
+      btn.textContent = 'Error';
+      setTimeout(() => { btn.textContent = 'Save'; }, 1500);
+    }
+  } catch(e) {
+    btn.textContent = 'Error';
+    setTimeout(() => { btn.textContent = 'Save'; }, 1500);
+  }
+});
+
+document.getElementById('tgTestBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('tgTestBtn');
+  const result = document.getElementById('tgTestResult');
+  btn.textContent = 'Sending...';
+  result.className = 'test-result';
+  result.textContent = '';
+  try {
+    const r = await fetch(API + '/api/settings/telegram/test', { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) {
+      result.className = 'test-result test-ok';
+      result.textContent = '✓ Test message sent to all chats';
+    } else {
+      result.className = 'test-result test-err';
+      const errs = (d.results || []).filter(r => !r.ok).map(r => `${r.chat_id}: ${r.error}`);
+      result.textContent = d.error || errs.join('; ') || 'Failed';
+    }
+  } catch(e) {
+    result.className = 'test-result test-err';
+    result.textContent = 'Connection error';
+  }
+  btn.textContent = 'Test';
+});
 
 // ---- Init ----
 checkAuth();
