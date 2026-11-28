@@ -426,7 +426,7 @@ def init_db():
         "telegram_bot_token": "",
         "telegram_chat_ids": "[]",
         "battery_warn_pct": "50",
-        "battery_critical_pct": "20",
+        "battery_critical_pct": "30",
         "telegram_enabled": "false",
     }
     for k, v in defaults.items():
@@ -459,7 +459,7 @@ def get_telegram_config():
         "bot_token": get_setting("telegram_bot_token", ""),
         "chat_ids": json.loads(get_setting("telegram_chat_ids", "[]")),
         "battery_warn_pct": int(get_setting("battery_warn_pct", "50")),
-        "battery_critical_pct": int(get_setting("battery_critical_pct", "20")),
+        "battery_critical_pct": int(get_setting("battery_critical_pct", "30")),
         "enabled": get_setting("telegram_enabled", "false") == "true",
     }
 
@@ -919,7 +919,9 @@ def poll_all():
                 device_name = device["name"]
                 alert_title = f"DC Monitor: {device_name}"
                 send_push_notification(alert_title, alert["message"])
-                send_telegram_alert(alert_title, alert["message"])
+                # Only send Telegram for battery threshold alerts
+                if alert["alert_type"] in ("battery_warn", "battery_critical"):
+                    send_telegram_alert(alert_title, alert["message"])
                 logger.warning(f"ALERT [{device_name}]: {alert['message']}")
 
             db.commit()
