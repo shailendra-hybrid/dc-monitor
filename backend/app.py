@@ -799,9 +799,6 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
             current_alarms.add("source1_failed")
         if data.get("source2_line_state") is not None and data["source2_line_state"] != 1:
             current_alarms.add("source2_failed")
-        # Redundancy: 1=redundant, 2=notRedundant
-        if data.get("redundancy_state") == 2:
-            current_alarms.add("not_redundant")
         # Overload: 1=overload, 2=notOverload
         if data.get("overload") == 1:
             current_alarms.add("ats_overload")
@@ -931,7 +928,7 @@ def poll_all():
 
 def prune_history():
     """Remove poll history older than 7 days."""
-    cutoff = (datetime.now(IST) - timedelta(days=7)).isoformat()
+    cutoff = (datetime.now(IST) - timedelta(days=30)).isoformat()
     db = get_db()
     db.execute("DELETE FROM poll_history WHERE timestamp < ?", (cutoff,))
     db.commit()
@@ -1074,6 +1071,35 @@ def device_detail(device_id):
         "current": data,
         "history": history,
     })
+
+@app.route("/api/device/<device_id>/chart")
+@require_auth
+def device_chart(device_id):
+    """Return historical data for charting a specific field."""
+    field = request.args.get("field", "battery_capacity")
+    hours = request.args.get("hours", 24, type=int)
+    hours = min(hours, 720)  # max 30 days
+
+    since = (datetime.now(IST) - timedelta(hours=hours)).isoformat()
+    db = get_db()
+    rows = db.execute(
+        "SELECT timestamp, data_json FROM poll_history WHERE device_id=? AND timestamp > ? ORDER BY timestamp",
+        (device_id, since)
+    ).fetchall()
+    db.close()
+
+    # Downsample: for large ranges keep ~300 points max
+    max_points = 300
+    step = max(1, len(rows) // max_points)
+    points = []
+    for i in range(0, len(rows), step):
+        r = rows[i]
+        data = json.loads(r["data_json"])
+        val = data.get(field)
+        if val is not None:
+            points.append({"ts": r["timestamp"], "v": val})
+
+    return jsonify({"device_id": device_id, "field": field, "hours": hours, "points": points})
 
 @app.route("/api/alerts")
 @require_auth

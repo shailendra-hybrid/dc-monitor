@@ -156,6 +156,37 @@ body.offline .offline-banner{display:block}
 .test-ok{background:rgba(34,197,94,.15);color:var(--green);display:block}
 .test-err{background:rgba(239,68,68,.15);color:var(--red);display:block}
 
+/* Clickable metric */
+.metric.clickable{cursor:pointer;transition:border-color .15s,background .15s;border:1px solid transparent}
+.metric.clickable:hover{border-color:var(--accent);background:rgba(59,130,246,.08)}
+.metric.clickable .metric-label::after{content:' 📈';font-size:.6rem}
+
+/* Chart Modal */
+.chart-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;display:none;
+  align-items:center;justify-content:center;padding:1rem}
+.chart-overlay.open{display:flex}
+.chart-modal{background:var(--surface);border-radius:12px;width:100%;max-width:700px;
+  box-shadow:0 8px 32px rgba(0,0,0,.5)}
+.chart-header{display:flex;align-items:center;justify-content:space-between;padding:1rem 1.25rem;
+  border-bottom:1px solid var(--border)}
+.chart-header h2{font-size:1rem;font-weight:700}
+.chart-close{background:none;border:none;color:var(--text2);font-size:1.3rem;cursor:pointer;padding:.25rem}
+.chart-close:hover{color:var(--text)}
+.chart-body{padding:1rem 1.25rem}
+.chart-duration{display:flex;gap:.4rem;margin-bottom:1rem;flex-wrap:wrap}
+.chart-duration button{background:var(--bg);border:1px solid var(--border);color:var(--text2);
+  padding:.35rem .7rem;border-radius:6px;font-size:.8rem;cursor:pointer;font-weight:600}
+.chart-duration button:hover{border-color:var(--accent);color:var(--accent)}
+.chart-duration button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.chart-canvas-wrap{position:relative;width:100%;height:250px;background:var(--bg);border-radius:8px;
+  overflow:hidden}
+.chart-canvas-wrap canvas{width:100%;height:100%}
+.chart-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:var(--text2);font-size:.9rem}
+.chart-stats{display:flex;gap:1rem;margin-top:.75rem;font-size:.8rem;color:var(--text2)}
+.chart-stats span{background:var(--bg);padding:.3rem .6rem;border-radius:6px}
+.chart-stats strong{color:var(--text);font-weight:700}
+
 @media(min-width:640px){
   .metrics{grid-template-columns:repeat(4,1fr)}
 }
@@ -243,6 +274,30 @@ body.offline .offline-banner{display:block}
     <div class="modal-actions">
       <button class="btn-secondary" id="tgTestBtn">Test</button>
       <button class="btn-primary" id="tgSaveBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Chart Modal -->
+<div class="chart-overlay" id="chartModal">
+  <div class="chart-modal">
+    <div class="chart-header">
+      <h2 id="chartTitle">History</h2>
+      <button class="chart-close" id="chartClose">&times;</button>
+    </div>
+    <div class="chart-body">
+      <div class="chart-duration" id="chartDuration">
+        <button data-hours="1">1H</button>
+        <button data-hours="6">6H</button>
+        <button data-hours="24" class="active">24H</button>
+        <button data-hours="168">7D</button>
+        <button data-hours="720">30D</button>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="chartCanvas"></canvas>
+        <div class="chart-loading" id="chartLoading" style="display:none">Loading...</div>
+      </div>
+      <div class="chart-stats" id="chartStats"></div>
     </div>
   </div>
 </div>
@@ -359,8 +414,6 @@ function getDeviceStatus(dev) {
     if (d.overload === 1) return 'critical';
     // comm lost
     if (d.comm_status != null && d.comm_status !== 2) return 'warning';
-    // not redundant
-    if (d.redundancy_state === 2) return 'warning';
     return 'ok';
   }
   return 'ok';
@@ -391,11 +444,11 @@ function renderCard(dev) {
 
   let metrics = '';
   if (dev.type === 'ups') {
-    metrics = renderUPSMetrics(d);
+    metrics = renderUPSMetrics(d, dev.id);
   } else if (dev.type === 'cooling') {
-    metrics = renderCoolingMetrics(d);
+    metrics = renderCoolingMetrics(d, dev.id);
   } else if (dev.type === 'ats') {
-    metrics = renderATSMetrics(d);
+    metrics = renderATSMetrics(d, dev.id);
   }
 
   const ts = d._timestamp ? new Date(d._timestamp).toLocaleTimeString('en-IN') : '—';
@@ -418,24 +471,29 @@ function renderCard(dev) {
     </div>`;
 }
 
-function renderUPSMetrics(d) {
+function renderUPSMetrics(d, devId) {
   const acOk = d.ac_available;
   const batPct = d.battery_capacity;
   const batColor = batPct == null ? '' : batPct > 70 ? 'green' : batPct > 30 ? 'yellow' : 'red';
 
   return `
-    ${m('AC Power', acOk == null ? '—' : acOk ? 'Available' : 'FAILED', acOk ? 'green' : 'red')}
+    ${m('AC Power', acOk == null ? '—' : acOk ? 'Available' : 'FAILED', acOk ? 'green' : 'red', '',
+        {deviceId:devId, field:'ac_available', label:'AC Power', unit:''})}
     ${m('Source', d.output_source_label || '—')}
-    ${m('Battery', batPct != null ? batPct + '%' : '—', batColor)}
+    ${m('Battery', batPct != null ? batPct + '%' : '—', batColor, '',
+        {deviceId:devId, field:'battery_capacity', label:'Battery %', unit:'%'})}
     ${m('Bat. Health', d.battery_condition_label || '—',
         d.battery_condition_label === 'Good' ? 'green' :
         d.battery_condition_label ? 'orange' : '')}
     ${m('Bat. State', d.battery_charge_label || '—')}
-    ${m('Input', d.input_voltage_v != null ? d.input_voltage_v.toFixed(1) : '—', '', 'V')}
+    ${m('Input', d.input_voltage_v != null ? d.input_voltage_v.toFixed(1) : '—', '', 'V',
+        {deviceId:devId, field:'input_voltage_v', label:'Input Voltage', unit:'V'})}
     ${m('Frequency', d.input_frequency_hz != null ? d.input_frequency_hz.toFixed(1) : '—', '', 'Hz')}
     ${m('Output', d.output_voltage_v != null ? d.output_voltage_v.toFixed(1) : '—', '', 'V')}
-    ${m('Load', d.output_load != null ? d.output_load : '—', '', '%')}
-    ${m('Temperature', d.battery_temperature != null ? d.battery_temperature : '—', '', '°C')}
+    ${m('Load', d.output_load != null ? d.output_load : '—', '', '%',
+        {deviceId:devId, field:'output_load', label:'Output Load', unit:'%'})}
+    ${m('Temperature', d.battery_temperature != null ? d.battery_temperature : '—', '', '°C',
+        {deviceId:devId, field:'battery_temperature', label:'Temperature', unit:'°C'})}
     ${m('On Battery', d.seconds_on_battery != null ?
         (d.seconds_on_battery > 0 ? fmtDuration(d.seconds_on_battery) : 'No') : '—',
         d.seconds_on_battery > 0 ? 'orange' : '')}
@@ -444,12 +502,10 @@ function renderUPSMetrics(d) {
   `;
 }
 
-function renderATSMetrics(d) {
+function renderATSMetrics(d, devId) {
   return `
     ${m('Active Source', d.selected_source_label || '—',
         d.selected_source != null ? 'green' : '')}
-    ${m('Redundancy', d.redundancy_label || '—',
-        d.redundancy_state === 1 ? 'green' : 'red')}
     ${m('Source A', d.source1_line_label || '—',
         d.source1_line_state === 1 ? 'green' : d.source1_line_state != null ? 'red' : '')}
     ${m('Source B', d.source2_line_label || '—',
@@ -468,14 +524,16 @@ function renderATSMetrics(d) {
   `;
 }
 
-function renderCoolingMetrics(d) {
+function renderCoolingMetrics(d, devId) {
   const temp = d.temperature_c != null ? d.temperature_c.toFixed(1) : '—';
   const humi = d.humidity_pct != null ? d.humidity_pct.toFixed(0) : '—';
   const tempColor = d.temperature_c > 35 ? 'red' : d.temperature_c > 30 ? 'yellow' : '';
   const humiColor = d.humidity_pct > 80 ? 'red' : d.humidity_pct > 65 ? 'yellow' : '';
   return `
-    ${m('Temperature', temp, tempColor, '°C')}
-    ${m('Humidity', humi, humiColor, '%')}
+    ${m('Temperature', temp, tempColor, '°C',
+        {deviceId:devId, field:'temperature_c', label:'Temperature', unit:'°C'})}
+    ${m('Humidity', humi, humiColor, '%',
+        {deviceId:devId, field:'humidity_pct', label:'Humidity', unit:'%'})}
     ${m('Smoke Detector', d.hub_smoke_detector === 1 ? 'Normal' : d.hub_smoke_detector != null ? 'ALARM' : '—',
         d.hub_smoke_detector != null && d.hub_smoke_detector !== 1 ? 'red' : 'green')}
     ${m('Water Leak', d.di_water_leak === 0 ? 'No' : d.di_water_leak != null ? 'LEAK!' : '—',
@@ -492,7 +550,13 @@ function renderCoolingMetrics(d) {
   `;
 }
 
-function m(label, value, color, unit) {
+function m(label, value, color, unit, chartOpts) {
+  if (chartOpts) {
+    return `<div class="metric clickable" onclick="openChart('${chartOpts.deviceId}','${chartOpts.field}','${chartOpts.label}','${chartOpts.unit || ''}')">
+      <div class="metric-label">${label}</div>
+      <div class="metric-value ${color || ''}">${value}${unit ? `<span class="metric-unit"> ${unit}</span>` : ''}</div>
+    </div>`;
+  }
   return `<div class="metric">
     <div class="metric-label">${label}</div>
     <div class="metric-value ${color || ''}">${value}${unit ? `<span class="metric-unit"> ${unit}</span>` : ''}</div>
@@ -689,6 +753,171 @@ document.getElementById('tgTestBtn').addEventListener('click', async () => {
   }
   btn.textContent = 'Test';
 });
+
+// ---- Chart Modal ----
+let chartState = { deviceId: null, field: null, label: '', unit: '', hours: 24 };
+
+document.getElementById('chartClose').addEventListener('click', closeChart);
+document.getElementById('chartModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeChart();
+});
+
+document.getElementById('chartDuration').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-hours]');
+  if (!btn) return;
+  document.querySelectorAll('#chartDuration button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  chartState.hours = parseInt(btn.dataset.hours);
+  loadChartData();
+});
+
+window.openChart = function(deviceId, field, label, unit) {
+  chartState = { deviceId, field, label, unit, hours: 24 };
+  document.getElementById('chartTitle').textContent = label + ' History';
+  document.querySelectorAll('#chartDuration button').forEach(b => {
+    b.classList.toggle('active', b.dataset.hours === '24');
+  });
+  document.getElementById('chartModal').classList.add('open');
+  loadChartData();
+};
+
+function closeChart() {
+  document.getElementById('chartModal').classList.remove('open');
+}
+
+async function loadChartData() {
+  const loading = document.getElementById('chartLoading');
+  const stats = document.getElementById('chartStats');
+  loading.style.display = 'flex';
+  stats.innerHTML = '';
+  try {
+    const r = await fetch(`${API}/api/device/${chartState.deviceId}/chart?field=${chartState.field}&hours=${chartState.hours}`);
+    if (!r.ok) throw new Error('Failed');
+    const data = await r.json();
+    loading.style.display = 'none';
+    drawChart(data.points);
+  } catch(e) {
+    loading.textContent = 'Failed to load data';
+    console.error('Chart load error:', e);
+  }
+}
+
+function drawChart(points) {
+  const canvas = document.getElementById('chartCanvas');
+  const wrap = canvas.parentElement;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = wrap.clientWidth * dpr;
+  canvas.height = wrap.clientHeight * dpr;
+  canvas.style.width = wrap.clientWidth + 'px';
+  canvas.style.height = wrap.clientHeight + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = wrap.clientWidth;
+  const H = wrap.clientHeight;
+
+  ctx.clearRect(0, 0, W, H);
+
+  if (!points || points.length === 0) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '14px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No data for this period', W / 2, H / 2);
+    document.getElementById('chartStats').innerHTML = '';
+    return;
+  }
+
+  // For boolean fields (ac_available), convert to 0/1
+  const isBool = typeof points[0].v === 'boolean';
+  const vals = points.map(p => isBool ? (p.v ? 1 : 0) : Number(p.v));
+  const times = points.map(p => new Date(p.ts).getTime());
+
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const range = maxV - minV || 1;
+  const padding = { top: 25, right: 15, bottom: 35, left: 50 };
+  const cW = W - padding.left - padding.right;
+  const cH = H - padding.top - padding.bottom;
+
+  const minT = times[0];
+  const maxT = times[times.length - 1];
+  const tRange = maxT - minT || 1;
+
+  function xPos(t) { return padding.left + ((t - minT) / tRange) * cW; }
+  function yPos(v) { return padding.top + cH - ((v - (minV - range * 0.05)) / (range * 1.1)) * cH; }
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(71,85,105,.3)';
+  ctx.lineWidth = 1;
+  const gridLines = 5;
+  for (let i = 0; i <= gridLines; i++) {
+    const v = minV + (range * i / gridLines);
+    const y = yPos(v);
+    ctx.beginPath();
+    ctx.moveTo(padding.left, y);
+    ctx.lineTo(W - padding.right, y);
+    ctx.stroke();
+    // Y labels
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    if (isBool) {
+      ctx.fillText(i === 0 ? 'OFF' : i === gridLines ? 'ON' : '', padding.left - 6, y + 4);
+    } else {
+      ctx.fillText(v % 1 === 0 ? v.toString() : v.toFixed(1), padding.left - 6, y + 4);
+    }
+  }
+
+  // X axis labels
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  const xLabels = Math.min(6, points.length);
+  for (let i = 0; i < xLabels; i++) {
+    const idx = Math.floor(i * (points.length - 1) / (xLabels - 1));
+    const t = new Date(points[idx].ts);
+    const label = chartState.hours <= 24
+      ? t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      : t.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' +
+        t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    ctx.fillText(label, xPos(times[idx]), H - 8);
+  }
+
+  // Draw line
+  ctx.strokeStyle = '#3b82f6';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < vals.length; i++) {
+    const x = xPos(times[i]);
+    const y = yPos(vals[i]);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Fill under line
+  ctx.lineTo(xPos(times[times.length - 1]), padding.top + cH);
+  ctx.lineTo(xPos(times[0]), padding.top + cH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(59,130,246,.1)';
+  ctx.fill();
+
+  // Stats
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const unit = chartState.unit;
+  const statsEl = document.getElementById('chartStats');
+  if (isBool) {
+    const onPct = (vals.filter(v => v === 1).length / vals.length * 100).toFixed(1);
+    statsEl.innerHTML = `<span>Available: <strong>${onPct}%</strong> of time</span>
+      <span>Points: <strong>${vals.length}</strong></span>`;
+  } else {
+    statsEl.innerHTML = `
+      <span>Min: <strong>${Math.min(...vals).toFixed(1)}${unit}</strong></span>
+      <span>Avg: <strong>${avg.toFixed(1)}${unit}</strong></span>
+      <span>Max: <strong>${Math.max(...vals).toFixed(1)}${unit}</strong></span>
+      <span>Points: <strong>${vals.length}</strong></span>`;
+  }
+}
 
 // ---- Init ----
 checkAuth();
