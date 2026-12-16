@@ -759,14 +759,18 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
             current_alarms.add("battery_low")
         if data.get("output_source") is not None and data["output_source"] != normal_val:
             current_alarms.add("not_on_ac")
-        # Battery step alerts: below warn_pct, alert at every 2% drop
+        # Battery alerts based on charging state
         bat_cap = data.get("battery_capacity")
-        if bat_cap is not None and bat_cap < warn_pct:
-            # Round down to nearest even number to get the step level
-            step_level = (bat_cap // 2) * 2
-            # Add alarm keys for each 2% step at or below current level
-            # e.g. at 45% → step_level=44 → alarm key "battery_drop_44"
-            current_alarms.add(f"battery_drop_{step_level}")
+        on_ac = data.get("output_source") is not None and data["output_source"] == normal_val
+        if bat_cap is not None:
+            if not on_ac and bat_cap < warn_pct:
+                # Discharging: alert at every 2% drop below threshold
+                step_level = (bat_cap // 2) * 2
+                current_alarms.add(f"battery_drop_{step_level}")
+            elif on_ac and bat_cap < 100:
+                # Charging: alert at every 10% step (10,20,30,...,90)
+                step_level = (bat_cap // 10) * 10
+                current_alarms.add(f"battery_charging_{step_level}")
         if data.get("battery_condition") is not None and data["battery_condition"] != good_batt:
             current_alarms.add("battery_weak")
 
@@ -839,10 +843,13 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
     }
 
     for alarm_key in new_alarms:
-        # Handle battery_drop_XX keys dynamically
+        # Handle battery_drop_XX and battery_charging_XX keys dynamically
         if alarm_key.startswith("battery_drop_"):
             level = alarm_key.split("_")[-1]
             msg = f"🔋 Battery at {level}%"
+        elif alarm_key.startswith("battery_charging_"):
+            level = alarm_key.split("_")[-1]
+            msg = f"🔋 Charging {level}%"
         else:
             msg = ALARM_MESSAGES.get(alarm_key, alarm_key)
         alerts.append({
@@ -922,8 +929,9 @@ def poll_all():
                 device_name = device["name"]
                 alert_title = f"DC Monitor: {device_name}"
                 send_push_notification(alert_title, alert["message"])
-                # Only send Telegram for battery drop alerts
-                if alert["alert_type"].startswith("battery_drop_"):
+                # Only send Telegram for battery alerts (drop + charging)
+                atype = alert["alert_type"]
+                if atype.startswith("battery_drop_") or atype.startswith("battery_charging_"):
                     send_telegram_alert(alert_title, alert["message"])
                 logger.warning(f"ALERT [{device_name}]: {alert['message']}")
 
