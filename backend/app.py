@@ -749,8 +749,8 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
     normal_val = NORMAL_AC_VALUE.get(mib_ver, 0)
     good_batt = GOOD_BATTERY_VALUE.get(mib_ver, 0)
 
-    # Get configurable battery thresholds
-    warn_pct, crit_pct = get_battery_thresholds()
+    # Get configurable battery threshold
+    warn_pct, _ = get_battery_thresholds()
 
     if device_type == "ups":
         if data.get("alarm_power_fail") == 1:
@@ -759,10 +759,14 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
             current_alarms.add("battery_low")
         if data.get("output_source") is not None and data["output_source"] != normal_val:
             current_alarms.add("not_on_ac")
-        if data.get("battery_capacity") is not None and data["battery_capacity"] <= crit_pct:
-            current_alarms.add("battery_critical")
-        elif data.get("battery_capacity") is not None and data["battery_capacity"] <= warn_pct:
-            current_alarms.add("battery_warn")
+        # Battery step alerts: below warn_pct, alert at every 2% drop
+        bat_cap = data.get("battery_capacity")
+        if bat_cap is not None and bat_cap < warn_pct:
+            # Round down to nearest even number to get the step level
+            step_level = (bat_cap // 2) * 2
+            # Add alarm keys for each 2% step at or below current level
+            # e.g. at 45% → step_level=44 → alarm key "battery_drop_44"
+            current_alarms.add(f"battery_drop_{step_level}")
         if data.get("battery_condition") is not None and data["battery_condition"] != good_batt:
             current_alarms.add("battery_weak")
 
@@ -818,8 +822,6 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
         "power_fail":       "⚡ AC POWER FAILURE",
         "battery_low":      "🔋 Battery LOW",
         "not_on_ac":        "⚠️ Running on BATTERY",
-        "battery_critical":  f"🔋 Battery CRITICAL — below {crit_pct}%",
-        "battery_warn":      f"🔋 Battery WARNING — below {warn_pct}%",
         "battery_weak":     "🔋 Battery condition WEAK/REPLACE",
         "over_temperature": "🌡️ ALARM: Temperature over 35°C",
         "over_humidity":    "💧 ALARM: Humidity over 80%",
@@ -831,14 +833,18 @@ def check_alarms(device_id, data, device_type, mib_ver="v4"):
         "door_open":        "🚪 RACK DOOR OPEN",
         "source1_failed":   "⚡ ATS Source A FAILED",
         "source2_failed":   "⚡ ATS Source B FAILED",
-        "not_redundant":    "⚠️ ATS NOT REDUNDANT",
         "ats_overload":     "🔥 ATS OVERLOADED",
         "ats_comm_lost":    "📡 ATS Communication LOST",
         "unreachable":      "❌ Device UNREACHABLE",
     }
 
     for alarm_key in new_alarms:
-        msg = ALARM_MESSAGES.get(alarm_key, alarm_key)
+        # Handle battery_drop_XX keys dynamically
+        if alarm_key.startswith("battery_drop_"):
+            level = alarm_key.split("_")[-1]
+            msg = f"🔋 Battery at {level}%"
+        else:
+            msg = ALARM_MESSAGES.get(alarm_key, alarm_key)
         alerts.append({
             "device_id": device_id,
             "alert_type": alarm_key,
@@ -916,8 +922,8 @@ def poll_all():
                 device_name = device["name"]
                 alert_title = f"DC Monitor: {device_name}"
                 send_push_notification(alert_title, alert["message"])
-                # Only send Telegram for battery threshold alerts
-                if alert["alert_type"] in ("battery_warn", "battery_critical"):
+                # Only send Telegram for battery drop alerts
+                if alert["alert_type"].startswith("battery_drop_"):
                     send_telegram_alert(alert_title, alert["message"])
                 logger.warning(f"ALERT [{device_name}]: {alert['message']}")
 
@@ -1200,7 +1206,7 @@ def test_telegram():
         if not chat_id:
             continue
         try:
-            text = _tg_escape(f"✅ DC Monitor test alert\nBattery warn: {cfg['battery_warn_pct']}% · Critical: {cfg['battery_critical_pct']}%")
+            text = _tg_escape(f"✅ DC Monitor test alert\nBattery alert below: {cfg['battery_warn_pct']}% (every 2% drop)")
             resp = http_requests.post(url, json={
                 "chat_id": chat_id,
                 "text": text,

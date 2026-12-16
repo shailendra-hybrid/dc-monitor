@@ -130,8 +130,6 @@ body.offline .offline-banner{display:block}
 .chip button{background:none;border:none;color:var(--red);cursor:pointer;font-size:1rem;
   line-height:1;padding:0 .15rem}
 .chip button:hover{opacity:.7}
-.threshold-row{display:flex;gap:1rem}
-.threshold-row .form-group{flex:1}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;padding:.75rem 0;
   border-top:1px solid var(--border);margin-top:.5rem}
 .toggle-row span{font-size:.9rem;font-weight:600}
@@ -257,17 +255,10 @@ body.offline .offline-banner{display:block}
         <div class="chip-list" id="tgChatChips"></div>
         <div class="form-hint">Group chat IDs start with -100. Use @BotFather and /start in your group to get the ID.</div>
       </div>
-      <div class="threshold-row">
-        <div class="form-group">
-          <label>Battery Warning %</label>
-          <input type="number" id="tgBatWarn" min="1" max="100" value="50">
-          <div class="form-hint">Alert when battery drops below this</div>
-        </div>
-        <div class="form-group">
-          <label>Battery Critical %</label>
-          <input type="number" id="tgBatCrit" min="1" max="100" value="20">
-          <div class="form-hint">Critical alert threshold</div>
-        </div>
+      <div class="form-group">
+        <label>Battery Alert Below %</label>
+        <input type="number" id="tgBatWarn" min="1" max="100" value="50" style="max-width:120px">
+        <div class="form-hint">Sends alert on every 2% drop below this level</div>
       </div>
       <div id="tgTestResult" class="test-result"></div>
     </div>
@@ -664,7 +655,6 @@ async function loadTelegramSettings() {
     document.getElementById('tgBotToken').placeholder = cfg.bot_token_set ? cfg.bot_token_masked : 'Paste bot token here';
     document.getElementById('tgTokenHint').textContent = cfg.bot_token_set ? 'Token is set. Leave blank to keep current.' : '';
     document.getElementById('tgBatWarn').value = cfg.battery_warn_pct;
-    document.getElementById('tgBatCrit').value = cfg.battery_critical_pct;
     tgChatIds = cfg.chat_ids || [];
     renderChatChips();
   } catch(e) {
@@ -705,7 +695,6 @@ document.getElementById('tgSaveBtn').addEventListener('click', async () => {
     enabled: document.getElementById('tgEnabled').checked,
     chat_ids: tgChatIds,
     battery_warn_pct: parseInt(document.getElementById('tgBatWarn').value) || 50,
-    battery_critical_pct: parseInt(document.getElementById('tgBatCrit').value) || 20,
   };
   const tokenVal = document.getElementById('tgBotToken').value.trim();
   if (tokenVal) payload.bot_token = tokenVal;
